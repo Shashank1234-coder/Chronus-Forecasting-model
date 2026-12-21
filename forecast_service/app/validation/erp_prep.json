@@ -1,0 +1,10 @@
+{
+  "description": "Input checks on erp_prep.vw_weekly_demand before a forecast run",
+  "date_column": "week_start",
+  "checks": [
+    {"check": "required_columns", "columns": ["tenant_id", "customer_id", "sku_id", "week_start", "qty_pcs"]},
+    {"check": "latest_period_present", "date_column": "week_start"},
+    {"check": "row_count_drop", "date_column": "week_start", "lookback_periods": 4, "max_drop_fraction": 0.5},
+    {"check": "no_negatives", "columns": ["qty_pcs"]}
+  ]
+}
