@@ -1,0 +1,46 @@
+name: build
+
+# Runs only when code is merged to main.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write   # needed for keyless Google login (Workload Identity Federation)
+
+env:
+  # Set these under repo Settings -> Secrets and variables -> Actions -> Variables.
+  # They are identifiers, not secrets.
+  REGION: ${{ vars.GCP_REGION }}
+  PROJECT: ${{ vars.GCP_PROJECT_ID }}
+  REPO: ${{ vars.GAR_REPOSITORY }}
+  IMAGE: forecast-service
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Pull the code from GitHub"
+        uses: actions/checkout@v4
+
+      - name: "2. Install prerequisites (Python)"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "3. Build Docker image tagged with the commit hash"
+        run: |
+          docker build -t "${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${IMAGE}:${GITHUB_SHA}" forecast_service
+
+      # Google login is required before the push; it is part of step 4.
+      - name: "4a. Log in to Google (keyless)"
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: "4b. Push image to Artifact Registry"
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker push "${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${IMAGE}:${GITHUB_SHA}"
