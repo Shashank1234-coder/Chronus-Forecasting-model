@@ -4,7 +4,7 @@ __pycache__/
 .env
 *.json.key
 out/
-chronos-3/
-data/
-calendar_days.csv/
+/chronos-3/
+/data/
+/calendar_days.csv/
 .ipynb_checkpoints/
