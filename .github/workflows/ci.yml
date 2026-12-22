@@ -1,0 +1,16 @@
+name: ci
+
+# Every commit on a pull request, and every merge to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/pipeline.yml
+    secrets: inherit
