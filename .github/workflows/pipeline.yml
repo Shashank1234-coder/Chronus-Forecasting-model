@@ -40,7 +40,7 @@ jobs:
 
       - name: "4. Build Docker image tagged with the commit hash"
         run: |
-          docker build -t "${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${IMAGE}:${IMAGE_TAG}" forecast_service
+          docker build --provenance=false --sbom=false -t "${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${IMAGE}:${IMAGE_TAG}" forecast_service
 
       # Google login is required before the push; it is part of step 5.
       - name: "5a. Log in to Google (keyless)"
