@@ -8,6 +8,7 @@ from typing import Protocol, Sequence
 import numpy as np
 
 from app.config import Settings
+from app.pipeline.weights import resolve_model_path
 
 
 @dataclass
@@ -32,7 +33,7 @@ class ChronosForecaster:
         with self._lock:
             if self._pipe is None:
                 from chronos import Chronos3Pipeline
-                self._pipe = Chronos3Pipeline.from_pretrained(self.s.model_id, device_map=self.s.device)
+                self._pipe = Chronos3Pipeline.from_pretrained(resolve_model_path(self.s.model_id), device_map=self.s.device)
                 q = self._pipe.quantiles
                 self._q = {p: q.index(p) for p in (0.1, 0.5, 0.9)}
 
