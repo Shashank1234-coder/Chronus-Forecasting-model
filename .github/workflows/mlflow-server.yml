@@ -1,0 +1,74 @@
+name: mlflow-server
+
+# Deploys the MLflow server to Cloud Run, but only if it is not already there.
+# Start it by hand: Actions tab -> mlflow-server -> Run workflow.
+#   force = false (default): skip everything if the service already exists
+#   force = true           : rebuild and redeploy even if it exists (e.g. after changing mlflow_server/)
+# One-time prerequisites (Cloud SQL, bucket, secret, service account) are NOT created here; see mlflow_server/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Redeploy even if the server already exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  REGION: ${{ vars.GCP_REGION }}
+  PROJECT: ${{ vars.GCP_PROJECT_ID }}
+  REPO: ${{ vars.GAR_REPOSITORY }}
+  SERVICE: mlflow-server
+  SQL_INSTANCE: mlflow-db
+  DB_SECRET: mlflow-db-pass
+
+jobs:
+  mlflow-server:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Pull the code from GitHub"
+        uses: actions/checkout@v4
+
+      - name: "2. Log in to Google (keyless)"
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: "3. Check if the MLflow server already exists"
+        id: check
+        run: |
+          if gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "MLflow server already exists."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "MLflow server not found: it will be set up now."
+          fi
+
+      - name: "4. Skip (already set up)"
+        if: steps.check.outputs.exists == 'true' && inputs.force != true
+        run: echo "Nothing to do. Run again with force=true to redeploy."
+
+      - name: "5. Build and push the MLflow image"
+        if: steps.check.outputs.exists != 'true' || inputs.force == true
+        run: |
+          IMG="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/mlflow-server:${GITHUB_SHA}"
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build --provenance=false --sbom=false -t "$IMG" mlflow_server
+          docker push "$IMG"
+
+      - name: "6. Deploy to Cloud Run"
+        if: steps.check.outputs.exists != 'true' || inputs.force == true
+        run: |
+          gcloud run deploy "$SERVICE" --image="$IMG" --region="$REGION" --project="$PROJECT" \
+            --service-account="mlflow-server@${PROJECT}.iam.gserviceaccount.com" --no-allow-unauthenticated \
+            --add-cloudsql-instances="${PROJECT}:${REGION}:${SQL_INSTANCE}" \
+            --min-instances=0 --max-instances=1 --memory=2Gi --cpu=2 --cpu-boost --timeout=300 \
+            --set-env-vars="DB_USER=mlflow,DB_NAME=mlflow,INSTANCE_CONNECTION_NAME=${PROJECT}:${REGION}:${SQL_INSTANCE},ARTIFACT_ROOT=gs://${PROJECT}-ml/mlflow" \
+            --set-secrets="DB_PASS=${DB_SECRET}:latest"
+          echo "MLflow URL: $(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format='value(status.url)')"
