@@ -17,6 +17,7 @@ RUN grep -viE '^(pytest|httpx)' requirements.txt > runtime-requirements.txt \
     && pip install -r runtime-requirements.txt
 
 COPY app ./app
+COPY scripts ./scripts
 
 RUN useradd --create-home appuser
 USER appuser
