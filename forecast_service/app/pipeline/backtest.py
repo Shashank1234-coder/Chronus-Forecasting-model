@@ -15,7 +15,7 @@ from app.pipeline.features import calendar_weekly
 from app.pipeline.metrics import compute_metrics
 from app.pipeline.model import Forecaster
 from app.pipeline.preprocess import W, build_family_series, last_complete_week, monday_of
-from app.pipeline.run import _phase
+from app.pipeline.run import RunResult, _phase
 
 
 def seasonal_naive_wape(series: dict, keys: list, cut: pd.Timestamp, hold: int) -> float:
@@ -31,7 +31,8 @@ def seasonal_naive_wape(series: dict, keys: list, cut: pd.Timestamp, hold: int) 
     return err / act if act > 0 else float("nan")
 
 
-def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_of: date) -> dict:
+def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_of: date) -> tuple[dict, RunResult]:
+    """Returns (scores for MLflow, the holdout rows to store in BigQuery)."""
     end = last_complete_week(as_of)
     hold = cfg.holdout_weeks
     cut = end - hold * W
@@ -40,13 +41,14 @@ def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_o
     cal = calendar_weekly(calendar)
     run_week = monday_of(as_of).date()
 
-    w_h, s_h, _skipped = _phase(series, cal, cfg, forecaster, cut, hold, "holdout", run_week)
+    w_h, s_h, skipped = _phase(series, cal, cfg, forecaster, cut, hold, "holdout", run_week)
     if s_h.empty:
         raise RuntimeError("backtest has no eligible series; check the data and MIN_* settings")
-    overall = compute_metrics(s_h, w_h, run_week).query("level == 'overall'").iloc[0]
+    metrics_df = compute_metrics(s_h, w_h, run_week)
+    overall = metrics_df.query("level == 'overall'").iloc[0]
     keys = [(r.tenant_id, r.customer_id, r.family) for r in s_h.itertuples()]
     inside = ((s_h["actual_total"] >= s_h["p10_total"]) & (s_h["actual_total"] <= s_h["p90_total"])).mean()
-    return {
+    scores = {
         "wape_total": float(overall["wape_total"]),
         "baseline_seasonal_naive_wape": seasonal_naive_wape(series, keys, cut, hold),
         "bias": float(overall["bias"]),
@@ -55,3 +57,8 @@ def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_o
         "holdout_weeks": float(hold),
         "window_end": end.date().isoformat(),
     }
+    stored = RunResult(run_week, end, w_h, s_h, metrics_df, skipped,
+                       meta=dict(run_week=run_week.isoformat(), last_complete_week=end.date().isoformat(),
+                                 kind="backtest", n_series_holdout=len(s_h), n_series_future=0,
+                                 n_skipped=len(skipped), settings=cfg.model_settings()))
+    return scores, stored

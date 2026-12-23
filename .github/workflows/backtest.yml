@@ -43,7 +43,7 @@ jobs:
             --image="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/forecast-service:${TAG}" \
             --service-account="$JOB_SA" --cpu=4 --memory=8Gi --task-timeout=3600 --max-retries=0 \
             --command="python" --args="scripts/run_backtest.py,--image-tag=${TAG}" \
-            --set-env-vars="SOURCE=bigquery,STORE=bigquery,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
+            --set-env-vars="SOURCE=bigquery,STORE=bigquery,BQ_DATASET_OUT=erp_backtest,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
 
       - name: "3. Run the backtest and wait for it to finish"
         run: gcloud run jobs execute "$JOB" --region="$REGION" --project="$PROJECT" --wait
