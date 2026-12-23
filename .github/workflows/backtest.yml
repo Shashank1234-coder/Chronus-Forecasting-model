@@ -49,4 +49,5 @@ jobs:
         run: gcloud run jobs execute "$JOB" --region="$REGION" --project="$PROJECT" --wait
 
       - name: "4. Show where the result is"
-        run: echo "Result logged to MLflow: experiment chronos3-forecast, run name ${TAG:0:12}, tag stage=staging"
+        run: |
+          echo "Result logged to MLflow - experiment chronos3-forecast, run name ${TAG:0:12}, tag stage=staging"
