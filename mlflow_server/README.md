@@ -13,7 +13,7 @@ gcloud services enable sqladmin.googleapis.com run.googleapis.com secretmanager.
 ## 1. Bucket and Chronos-3 weights
 ```bash
 gcloud storage buckets create gs://$BUCKET --location=$REGION --uniform-bucket-level-access
-pip install -q huggingface_hub && huggingface-cli download amazon/chronos-3 --local-dir chronos-3
+pip install -q huggingface_hub && hf download amazon/chronos-3 --local-dir chronos-3
 gcloud storage cp -r chronos-3/* gs://$BUCKET/models/chronos-3/v1/
 ```
 Then set `MODEL_ID=gs://$BUCKET/models/chronos-3/v1` on the forecast service and job. The container copies the
@@ -42,10 +42,10 @@ gcloud storage buckets add-iam-policy-binding gs://$BUCKET --member=serviceAccou
 ```bash
 git clone https://github.com/Shashank1234-coder/Chronus-Forecasting-model.git && cd Chronus-Forecasting-model
 gcloud auth configure-docker $REGION-docker.pkg.dev --quiet
-IMG=$REGION-docker.pkg.dev/$PROJECT_ID/forecast-model/mlflow-server:1
+IMG=$REGION-docker.pkg.dev/$PROJECT_ID/forecast-model/mlflow-server:2
 docker build -t $IMG mlflow_server && docker push $IMG
 gcloud run deploy mlflow-server --image=$IMG --region=$REGION --service-account=$SA --no-allow-unauthenticated \
-  --add-cloudsql-instances=$PROJECT_ID:$REGION:mlflow-db --min-instances=0 --max-instances=1 --memory=1Gi \
+  --add-cloudsql-instances=$PROJECT_ID:$REGION:mlflow-db --min-instances=0 --max-instances=1 --memory=2Gi --cpu=2 --cpu-boost --timeout=300 \
   --set-env-vars=DB_USER=mlflow,DB_NAME=mlflow,INSTANCE_CONNECTION_NAME=$PROJECT_ID:$REGION:mlflow-db,ARTIFACT_ROOT=gs://$BUCKET/mlflow \
   --set-secrets=DB_PASS=mlflow-db-pass:latest
 ```
