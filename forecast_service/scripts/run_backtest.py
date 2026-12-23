@@ -13,7 +13,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import get_settings                 # noqa: E402
-from app.container import build_container          # noqa: E402
+from app.data.source import make_source             # noqa: E402
+from app.data.store import make_store               # noqa: E402
+from app.pipeline.model import ChronosForecaster    # noqa: E402
 from app.pipeline.backtest import run_backtest      # noqa: E402
 from app.tracking import log_backtest               # noqa: E402
 
@@ -26,9 +28,12 @@ p.add_argument("--stage", default="staging")
 a = p.parse_args()
 
 s = get_settings()
-c = build_container(s)
-c.forecaster.load()
-res = run_backtest(s, c.source, c.forecaster, a.as_of)
+# Results go to the dataset in BQ_DATASET_OUT. For backtests that must be a separate dataset (erp_backtest),
+# never the production erp_forecast: a re-run of a run_week replaces that week's rows.
+source, forecaster, store = make_source(s), ChronosForecaster(s), make_store(s)
+forecaster.load()
+res, stored = run_backtest(s, source, forecaster, a.as_of)
+store.write_run(stored.run_week, stored)
 window_end = res.pop("window_end")
 run_id = log_backtest(model_name=a.model_name, image_tag=a.image_tag, params=s.model_settings(), metrics=res,
                       window_end=window_end, stage=a.stage)
