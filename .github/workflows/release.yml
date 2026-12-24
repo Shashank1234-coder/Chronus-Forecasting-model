@@ -1,0 +1,40 @@
+name: release
+
+# Every merge to main: build -> backtest -> quality gate -> human approval -> promote.
+# Pull requests only run the lighter `ci` workflow.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/pipeline.yml
+
+  backtest:
+    needs: pipeline
+    uses: ./.github/workflows/backtest.yml
+    with:
+      image_tag: ${{ github.sha }}
+
+  gate:
+    needs: backtest
+    uses: ./.github/workflows/gate.yml
+    with:
+      image_tag: ${{ github.sha }}
+
+  approval:
+    needs: gate
+    runs-on: ubuntu-latest
+    environment: production        # configure required reviewers on this environment in GitHub settings
+    steps:
+      - run: echo "Approved for production. The comparison report is on the gate job summary of this run."
+
+  promote:
+    needs: approval
+    uses: ./.github/workflows/promote.yml
+    with:
+      image_tag: ${{ github.sha }}

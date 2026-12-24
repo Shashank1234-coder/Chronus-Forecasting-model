@@ -81,12 +81,12 @@ class JobManager:
         return dict(job), True
 
     def _event(self, job: dict, status: str, message: str = "") -> None:
-        with self._mu:
-            job.update(status=status, message=message or job.get("message", ""), updated_at=_utc().isoformat())
-        try:
-            self.store.log_job(job["job_id"], date.fromisoformat(job["run_week"]), status, message)
+        try:                                                                  # durable record first, so a reader that sees the
+            self.store.log_job(job["job_id"], date.fromisoformat(job["run_week"]), status, message)   # new status finds it in the store too
         except Exception:                                                     # never let logging kill the job
             log.exception("could not write job event")
+        with self._mu:
+            job.update(status=status, message=message or job.get("message", ""), updated_at=_utc().isoformat())
 
     def _run(self, job_id: str, as_of: date) -> None:
         job = self._jobs[job_id]
