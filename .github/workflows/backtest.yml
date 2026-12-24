@@ -1,7 +1,9 @@
 name: backtest
 
-# Backtest of an image, in three stages (each its own workflow): ingest -> preprocess -> fit-evaluate.
-# `setup` creates or updates the Cloud Run Job once; each stage then runs an execution of it with different arguments.
+# Backtest of an image: ingest -> preprocess -> fit-evaluate, all on ONE machine (one Cloud Run Job execution, --stage=all).
+# Intermediate files stay in the job's /tmp, so no bucket access is needed. ingest.yml, preprocess.yml and fit-evaluate.yml are
+# kept for later (several models sharing one snapshot): switch back by setting SNAPSHOT_ROOT to gs://<bucket>/snapshots and
+# calling them from here.
 # Callable from release.yml, or start it by hand with an image tag (a commit hash that was built).
 on:
   workflow_call:
@@ -41,25 +43,19 @@ jobs:
             --image="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/forecast-service:${TAG}" \
             --service-account="forecast-job@${PROJECT}.iam.gserviceaccount.com" \
             --cpu=4 --memory=8Gi --task-timeout=3600 --max-retries=0 --command="python" \
-            --set-env-vars="SOURCE=bigquery,STORE=bigquery,BQ_DATASET_OUT=erp_backtest,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,SNAPSHOT_ROOT=gs://${PROJECT}-ml/snapshots,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
+            --set-env-vars="SOURCE=bigquery,STORE=bigquery,BQ_DATASET_OUT=erp_backtest,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,SNAPSHOT_ROOT=/tmp/snapshots,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
 
-  ingest:
+  run:
     needs: setup
-    uses: ./.github/workflows/ingest.yml
-    with:
-      image_tag: ${{ inputs.image_tag }}
-      run_id: ${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Log in to Google (keyless)"
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-  preprocess:
-    needs: ingest
-    uses: ./.github/workflows/preprocess.yml
-    with:
-      image_tag: ${{ inputs.image_tag }}
-      run_id: ${{ github.run_id }}-${{ github.run_attempt }}
-
-  fit-evaluate:
-    needs: preprocess
-    uses: ./.github/workflows/fit-evaluate.yml
-    with:
-      image_tag: ${{ inputs.image_tag }}
-      run_id: ${{ github.run_id }}-${{ github.run_attempt }}
+      - name: "2. Run ingest, preprocess and fit-evaluate on one machine, and wait"
+        run: |
+          gcloud run jobs execute forecast-backtest --region="${{ vars.GCP_REGION }}" --project="${{ vars.GCP_PROJECT_ID }}" --wait \
+            --args="scripts/run_stage.py,--stage=all,--run-id=${{ github.run_id }}-${{ github.run_attempt }},--image-tag=${{ inputs.image_tag }}"
