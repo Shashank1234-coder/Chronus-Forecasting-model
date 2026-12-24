@@ -31,14 +31,12 @@ def seasonal_naive_wape(series: dict, keys: list, cut: pd.Timestamp, hold: int) 
     return err / act if act > 0 else float("nan")
 
 
-def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_of: date) -> tuple[dict, RunResult]:
-    """Returns (scores for MLflow, the holdout rows to store in BigQuery)."""
+def evaluate_holdout(cfg: Settings, series: dict, cal: dict, forecaster: Forecaster, as_of: date
+                     ) -> tuple[dict, RunResult]:
+    """Stage 3 core: forecast the holdout, score it against actuals and the seasonal-naive baseline."""
     end = last_complete_week(as_of)
     hold = cfg.holdout_weeks
     cut = end - hold * W
-    weekly, calendar, items = source.load(end)
-    series, _ = build_family_series(weekly, items, end)
-    cal = calendar_weekly(calendar)
     run_week = monday_of(as_of).date()
 
     w_h, s_h, skipped = _phase(series, cal, cfg, forecaster, cut, hold, "holdout", run_week)
@@ -62,3 +60,11 @@ def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_o
                                  kind="backtest", n_series_holdout=len(s_h), n_series_future=0,
                                  n_skipped=len(skipped), settings=cfg.model_settings()))
     return scores, stored
+
+
+def run_backtest(cfg: Settings, source: DataSource, forecaster: Forecaster, as_of: date) -> tuple[dict, RunResult]:
+    """All three stages in memory (used by tests and local runs). The cloud job runs them as separate stages."""
+    end = last_complete_week(as_of)
+    weekly, calendar, items = source.load(end)
+    series, _ = build_family_series(weekly, items, end)
+    return evaluate_holdout(cfg, series, calendar_weekly(calendar), forecaster, as_of)

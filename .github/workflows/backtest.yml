@@ -1,7 +1,10 @@
 name: backtest
 
-# Stage 3: run the backtest of an image as a Cloud Run Job and log the result to MLflow (stage=staging).
-# Callable from the main release workflow, or start it by hand with an image tag (a commit hash that was built).
+# Backtest of an image: ingest -> preprocess -> fit-evaluate, all on ONE machine (one Cloud Run Job execution, --stage=all).
+# Intermediate files stay in the job's /tmp, so no bucket access is needed. ingest.yml, preprocess.yml and fit-evaluate.yml are
+# kept for later (several models sharing one snapshot): switch back by setting SNAPSHOT_ROOT to gs://<bucket>/snapshots and
+# calling them from here.
+# Callable from release.yml, or start it by hand with an image tag (a commit hash that was built).
 on:
   workflow_call:
     inputs:
@@ -19,17 +22,14 @@ permissions:
   contents: read
   id-token: write
 
-env:
-  REGION: ${{ vars.GCP_REGION }}
-  PROJECT: ${{ vars.GCP_PROJECT_ID }}
-  REPO: ${{ vars.GAR_REPOSITORY }}
-  JOB: forecast-backtest
-  JOB_SA: forecast-job@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
-  TAG: ${{ inputs.image_tag }}
-
 jobs:
-  backtest:
+  setup:
     runs-on: ubuntu-latest
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REPO: ${{ vars.GAR_REPOSITORY }}
+      TAG: ${{ inputs.image_tag }}
     steps:
       - name: "1. Log in to Google (keyless)"
         uses: google-github-actions/auth@v2
@@ -39,15 +39,23 @@ jobs:
 
       - name: "2. Create or update the Cloud Run Job with this image"
         run: |
-          gcloud run jobs deploy "$JOB" --region="$REGION" --project="$PROJECT" \
+          gcloud run jobs deploy forecast-backtest --region="$REGION" --project="$PROJECT" \
             --image="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/forecast-service:${TAG}" \
-            --service-account="$JOB_SA" --cpu=4 --memory=8Gi --task-timeout=3600 --max-retries=0 \
-            --command="python" --args="scripts/run_backtest.py,--image-tag=${TAG}" \
-            --set-env-vars="SOURCE=bigquery,STORE=bigquery,BQ_DATASET_OUT=erp_backtest,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
+            --service-account="forecast-job@${PROJECT}.iam.gserviceaccount.com" \
+            --cpu=4 --memory=8Gi --task-timeout=3600 --max-retries=0 --command="python" \
+            --set-env-vars="SOURCE=bigquery,STORE=bigquery,BQ_DATASET_OUT=erp_backtest,DEVICE=cpu,GCP_PROJECT=${PROJECT},MODEL_ID=gs://${PROJECT}-ml/models/chronos-3/v1,SNAPSHOT_ROOT=/tmp/snapshots,MLFLOW_TRACKING_URI=${{ vars.MLFLOW_TRACKING_URI }}"
 
-      - name: "3. Run the backtest and wait for it to finish"
-        run: gcloud run jobs execute "$JOB" --region="$REGION" --project="$PROJECT" --wait
+  run:
+    needs: setup
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Log in to Google (keyless)"
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: "4. Show where the result is"
+      - name: "2. Run ingest, preprocess and fit-evaluate on one machine, and wait"
         run: |
-          echo "Result logged to MLflow - experiment chronos3-forecast, run name ${TAG:0:12}, tag stage=staging"
+          gcloud run jobs execute forecast-backtest --region="${{ vars.GCP_REGION }}" --project="${{ vars.GCP_PROJECT_ID }}" --wait \
+            --args="scripts/run_stage.py,--stage=all,--run-id=${{ github.run_id }}-${{ github.run_attempt }},--image-tag=${{ inputs.image_tag }}"

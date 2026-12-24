@@ -1,0 +1,41 @@
+name: fit-evaluate
+
+# Backtest stage: forecast the holdout, score it against seasonal naive, store results and log to MLflow
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        type: string
+        required: true
+      run_id:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag (commit hash)"
+        type: string
+        required: true
+      run_id:
+        description: "Run id (the folder name under snapshots/)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  fit-evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Log in to Google (keyless)"
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: "2. Run the fit-evaluate stage and wait for it"
+        run: |
+          gcloud run jobs execute forecast-backtest --region="${{ vars.GCP_REGION }}" --project="${{ vars.GCP_PROJECT_ID }}" --wait \
+            --args="scripts/run_stage.py,--stage=fit-evaluate,--run-id=${{ inputs.run_id }},--image-tag=${{ inputs.image_tag }}"
