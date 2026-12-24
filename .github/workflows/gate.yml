@@ -1,0 +1,50 @@
+name: gate
+
+# Stage 4: quality gate. Fails the pipeline if the backtest of this image is not good enough.
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag (commit hash)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1. Pull the code from GitHub"
+        uses: actions/checkout@v4
+
+      - name: "2. Log in to Google (keyless) with an ID token for MLflow"
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ vars.MLFLOW_TRACKING_URI }}
+          id_token_include_email: true
+
+      - name: "3. Install the MLflow client"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install mlflow-skinny
+        name: "3. Install the MLflow client (pip)"
+
+      - name: "4. Apply the quality gate rules to the backtest run"
+        working-directory: forecast_service
+        env:
+          MLFLOW_TRACKING_URI: ${{ vars.MLFLOW_TRACKING_URI }}
+          MLFLOW_TRACKING_TOKEN: ${{ steps.auth.outputs.id_token }}
+        run: python scripts/quality_gate.py --image-tag "${{ inputs.image_tag }}"

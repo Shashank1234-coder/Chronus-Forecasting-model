@@ -1,10 +1,8 @@
 name: ci
 
-# Every commit on a pull request, and every merge to main.
+# Every commit on a pull request. Merges to main run release.yml, which includes these same 5 stages.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
