@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mlflow                                    # noqa: E402
 from mlflow.tracking import MlflowClient         # noqa: E402
 
-from app.gate import evaluate                    # noqa: E402
+from app.gate import evaluate, render            # noqa: E402
 from app.tracking.tracker import _auth_for_cloud_run   # noqa: E402
 
 p = argparse.ArgumentParser()
@@ -40,6 +40,12 @@ prod = [r for r in prod if r.info.run_id != mine[0].info.run_id]
 results = evaluate(mine[0].data.metrics, prod[0].data.metrics if prod else None, cfg)
 for r in results:
     print(f"{'PASS' if r.passed else 'FAIL'}  {r.rule}: {r.detail}")
+report = render(mine[0].data.metrics, prod[0].data.metrics if prod else None, results, cfg, a.image_tag,
+                mine[0].info.run_id, prod[0].data.tags.get("image_tag") if prod else None)
+print(report)
+if os.getenv("GITHUB_STEP_SUMMARY"):                       # shown on the workflow run page for the reviewer
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+        f.write(report + "\n")
 passed = all(r.passed for r in results)
 client.set_tag(mine[0].info.run_id, "gate", "passed" if passed else "failed")
 print("GATE", "PASSED" if passed else "FAILED")

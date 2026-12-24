@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from app.gate import evaluate
+from app.gate import evaluate, render
 
 CFG = json.loads((Path(__file__).resolve().parents[1] / "app/gate/chronos3.json").read_text())
 GOOD = dict(wape_total=0.35, baseline_seasonal_naive_wape=0.40, bias=0.05, coverage_p10_p90=0.8, n_series=60.0)
@@ -34,3 +34,15 @@ def test_sanity_rules():
 def test_missing_or_nan_metric_fails():
     assert "beats_baseline" in failed(evaluate({**GOOD, "wape_total": float("nan")}, None, CFG))
     assert "beats_baseline" in failed(evaluate({k: v for k, v in GOOD.items() if k != "wape_total"}, None, CFG))
+
+
+def test_report_shows_candidate_baseline_production_and_rules():
+    prod = {"wape_total": 0.34, "bias": 0.0}
+    md = render(GOOD, prod, evaluate(GOOD, prod, CFG), CFG, "abc123", "run1", "oldtag")
+    assert "PASSED" in md and "abc123" in md and "0.350" in md and "0.400" in md and "0.340" in md
+    assert "beats_baseline" in md and "oldtag" in md
+
+
+def test_report_without_production():
+    md = render({**GOOD, "wape_total": 0.5}, None, evaluate({**GOOD, "wape_total": 0.5}, None, CFG), CFG, "t", "r")
+    assert "FAILED" in md and "no production run yet" in md

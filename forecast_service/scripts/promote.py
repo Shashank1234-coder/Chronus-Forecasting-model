@@ -37,4 +37,6 @@ for old in client.search_runs([exp.experiment_id], "tags.stage = 'production'"):
     if old.info.run_id != new.info.run_id:
         client.set_tag(old.info.run_id, "stage", "retired")
 client.set_tag(new.info.run_id, "stage", "production")
+if os.getenv("GITHUB_RUN_ID"):
+    client.set_tag(new.info.run_id, "promoted_by_run", f"{os.getenv('GITHUB_SERVER_URL')}/{os.getenv('GITHUB_REPOSITORY')}/actions/runs/{os.getenv('GITHUB_RUN_ID')}")
 print(f"image {a.image_tag} is now production")

@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production        # configure required reviewers on this environment in GitHub settings
     steps:
-      - run: echo "Approved for production."
+      - run: echo "Approved for production. The comparison report is on the gate job summary of this run."
 
   promote:
     needs: approval
